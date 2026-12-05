@@ -1,5 +1,5 @@
--- SCRIPT HOÀN CHỈNH TÍCH HỢP: OVERVIEW + MUSIC PLAYER + RAW PLAYLIST + TEST ÂM THANH
--- Đặt trong StarterPlayerScripts hoặc chạy trực tiếp qua LocalScript
+-- SCRIPT TÍCH HỢP: OVERVIEW + MUSIC + TIMER/STOPWATCH (CÓ THỂ ẨN/HIỆN)
+-- Đặt trong StarterPlayerScripts hoặc chạy qua LocalScript
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -10,42 +10,38 @@ local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
 -- ==========================================
--- 1. CẤU HÌNH PLAYLIST (CÓ SẴN BÁNH MÌ KHÔNG & RAW URL)
+-- 1. CẤU HÌNH PLAYLIST (RAW URL + DỰ PHÒNG)
 -- ==========================================
-local RAW_PLAYLIST_URL = "" -- Dán link Raw (.lua) của bạn vào đây nếu muốn tải từ xa, để trống sẽ dùng danh sách bên dưới
+local RAW_PLAYLIST_URL = "https://raw.githubusercontent.com/Baorv123/k/refs/heads/main/o.lua"
 
 local FallbackPlaylist = {
+	{ Title = "Âm thanh #1", Artist = "Upload", SoundId = "rbxassetid://90005628654893" },
 	{ Title = "Bánh Mì Không", Artist = "Đạt G x DuUyen", SoundId = "rbxassetid://122941949831855" },
 	{ Title = "Chill Lo-Fi 01", Artist = "Studio", SoundId = "rbxassetid://1837849285" },
 	{ Title = "Night Drive", Artist = "Synth", SoundId = "rbxassetid://9043887091" },
 }
 
-local Playlist = {}
-
-local function loadPlaylistData()
+local function fetchPlaylist()
 	if RAW_PLAYLIST_URL ~= "" then
-		local ok, result = pcall(function()
-			local rawText = game:HttpGet(RAW_PLAYLIST_URL)
-			local loader = loadstring(rawText)
-			return loader and loader() or nil
+		local ok, data = pcall(function()
+			local src = game:HttpGet(RAW_PLAYLIST_URL)
+			local fn = loadstring(src)
+			return fn and fn() or nil
 		end)
-		if ok and type(result) == "table" and #result > 0 then
-			return result, "Raw Loaded (" .. tostring(#result) .. ")"
+		if ok and type(data) == "table" and #data > 0 then
+			return data, "Raw o.lua (" .. tostring(#data) .. ")"
 		end
 	end
 	return table.clone(FallbackPlaylist), "Local (" .. tostring(#FallbackPlaylist) .. ")"
 end
 
-local playlistSourceText = ""
-Playlist, playlistSourceText = loadPlaylistData()
+local Playlist, playlistSource = fetchPlaylist()
 
 -- ==========================================
--- 2. HỆ THỐNG PHÁT NHẠC & KIỂM TRA ÂM THANH
+-- 2. HỆ THỐNG ÂM THANH
 -- ==========================================
 local musicSound = SoundService:FindFirstChild("IntegratedHubMusicSound")
-if musicSound then
-	musicSound:Destroy()
-end
+if musicSound then musicSound:Destroy() end
 
 musicSound = Instance.new("Sound")
 musicSound.Name = "IntegratedHubMusicSound"
@@ -54,68 +50,77 @@ musicSound.Volume = 0.85
 musicSound.RollOffMaxDistance = 0
 musicSound.Parent = SoundService
 
-local duckGameAudio = true
-local savedGameVolumes = {}
+-- ==========================================
+-- 3. TRẠNG THÁI HẸN GIỜ & BẤM GIỜ ĐẶC BIỆT
+-- ==========================================
+local countdownRemaining = 300 -- Mặc định 5:00 (300 giây)
+local countdownRunning = false
+local countdownAlertOnDone = true
 
-local function setGameAudioDucking(active)
-	if not duckGameAudio then return end
-	if active then
-		for _, obj in ipairs(workspace:GetDescendants()) do
-			if obj:IsA("Sound") and obj ~= musicSound then
-				if savedGameVolumes[obj] == nil then
-					savedGameVolumes[obj] = obj.Volume
-				end
-				obj.Volume = obj.Volume * 0.2
-			end
-		end
-	else
-		for obj, vol in pairs(savedGameVolumes) do
-			if obj and obj.Parent then
-				obj.Volume = vol
-			end
-		end
-		table.clear(savedGameVolumes)
-	end
+local stopwatchElapsed = 0
+local stopwatchRunning = false
+local laps = {}
+
+local function formatMMSS(totalSec)
+	totalSec = math.max(0, math.floor(totalSec))
+	local mins = math.floor(totalSec / 60)
+	local secs = totalSec % 60
+	return string.format("%02d:%02d", mins, secs)
 end
 
 -- ==========================================
--- 3. GIAO DIỆN CHÍNH & NÚT NỔI
+-- 4. GIAO DIỆN CHÍNH & NÚT NỔI ẨN/HIỆN
 -- ==========================================
-local oldGui = playerGui:FindFirstChild("CompleteIntegratedMusicHub")
-if oldGui then
-	oldGui:Destroy()
-end
+local oldGui = playerGui:FindFirstChild("HubWithTimerGui")
+if oldGui then oldGui:Destroy() end
 
 local screenGui = Instance.new("ScreenGui")
-screenGui.Name = "CompleteIntegratedMusicHub"
+screenGui.Name = "HubWithTimerGui"
 screenGui.ResetOnSpawn = false
 screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 screenGui.Parent = playerGui
 
--- Nút nổi mở/thu gọn bảng
-local floatBtn = Instance.new("TextButton")
-floatBtn.Name = "FloatToggleBtn"
-floatBtn.Size = UDim2.new(0, 46, 0, 46)
-floatBtn.Position = UDim2.new(1, -60, 1, -108)
-floatBtn.BackgroundColor3 = Color3.fromRGB(255, 193, 7)
-floatBtn.TextColor3 = Color3.fromRGB(25, 25, 30)
-floatBtn.Text = "🎵"
-floatBtn.TextSize = 20
-floatBtn.Font = Enum.Font.GothamBold
-floatBtn.Active = true
-floatBtn.Draggable = true
-floatBtn.Parent = screenGui
-Instance.new("UICorner", floatBtn).CornerRadius = UDim.new(1, 0)
-local floatStroke = Instance.new("UIStroke")
-floatStroke.Color = Color3.fromRGB(255, 255, 255)
-floatStroke.Thickness = 2
-floatStroke.Parent = floatBtn
+-- Nút nổi tổng (mở/ẩn toàn bộ bảng chính)
+local floatMainBtn = Instance.new("TextButton")
+floatMainBtn.Size = UDim2.new(0, 44, 0, 44)
+floatMainBtn.Position = UDim2.new(1, -58, 1, -106)
+floatMainBtn.BackgroundColor3 = Color3.fromRGB(255, 193, 7)
+floatMainBtn.TextColor3 = Color3.fromRGB(25, 25, 30)
+floatMainBtn.Text = "🎵"
+floatMainBtn.TextSize = 20
+floatMainBtn.Font = Enum.Font.GothamBold
+floatMainBtn.Active = true
+floatMainBtn.Draggable = true
+floatMainBtn.Parent = screenGui
+Instance.new("UICorner", floatMainBtn).CornerRadius = UDim.new(1, 0)
+local s1 = Instance.new("UIStroke")
+s1.Color = Color3.fromRGB(255, 255, 255)
+s1.Thickness = 2
+s1.Parent = floatMainBtn
 
--- Khung chính
+-- Nút nổi riêng cho Timer/Stopwatch khi muốn ẩn bảng lớn mà vẫn theo dõi giờ
+local floatTimerBtn = Instance.new("TextButton")
+floatTimerBtn.Size = UDim2.new(0, 82, 0, 30)
+floatTimerBtn.Position = UDim2.new(1, -96, 1, -144)
+floatTimerBtn.BackgroundColor3 = Color3.fromRGB(36, 42, 86)
+floatTimerBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+floatTimerBtn.Text = "⏱ 05:00"
+floatTimerBtn.TextSize = 12
+floatTimerBtn.Font = Enum.Font.GothamBold
+floatTimerBtn.Active = true
+floatTimerBtn.Draggable = true
+floatTimerBtn.Visible = false -- Hiện khi người dùng bấm "Ẩn / Mini" phần giờ
+floatTimerBtn.Parent = screenGui
+Instance.new("UICorner", floatTimerBtn).CornerRadius = UDim.new(1, 0)
+local s2 = Instance.new("UIStroke")
+s2.Color = Color3.fromRGB(130, 150, 255)
+s2.Thickness = 1.5
+s2.Parent = floatTimerBtn
+
+-- Khung bảng chính
 local mainFrame = Instance.new("Frame")
-mainFrame.Name = "MainFrame"
-mainFrame.Size = UDim2.new(0, 470, 0, 275)
-mainFrame.Position = UDim2.new(0.5, -235, 0.5, -137)
+mainFrame.Size = UDim2.new(0, 470, 0, 280)
+mainFrame.Position = UDim2.new(0.5, -235, 0.5, -140)
 mainFrame.BackgroundColor3 = Color3.fromRGB(68, 56, 168)
 mainFrame.BorderSizePixel = 0
 mainFrame.Active = true
@@ -133,9 +138,9 @@ bgGrad.Color = ColorSequence.new({
 bgGrad.Rotation = 15
 bgGrad.Parent = mainFrame
 
--- Cột trái: Đồng hồ, ngày, FPS, Ping
+-- Cột trái: Đồng hồ hệ thống, ngày, FPS, Ping
 local leftPanel = Instance.new("Frame")
-leftPanel.Size = UDim2.new(0, 126, 1, -20)
+leftPanel.Size = UDim2.new(0, 124, 1, -20)
 leftPanel.Position = UDim2.new(0, 10, 0, 10)
 leftPanel.BackgroundColor3 = Color3.fromRGB(20, 22, 42)
 leftPanel.BackgroundTransparency = 0.45
@@ -145,7 +150,7 @@ Instance.new("UICorner", leftPanel).CornerRadius = UDim.new(0, 12)
 
 local clockLabel = Instance.new("TextLabel")
 clockLabel.Size = UDim2.new(1, -10, 0, 34)
-clockLabel.Position = UDim2.new(0, 5, 0, 12)
+clockLabel.Position = UDim2.new(0, 5, 0, 10)
 clockLabel.BackgroundTransparency = 1
 clockLabel.Text = "00:00"
 clockLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -155,7 +160,7 @@ clockLabel.Parent = leftPanel
 
 local dateLabel = Instance.new("TextLabel")
 dateLabel.Size = UDim2.new(1, -10, 0, 18)
-dateLabel.Position = UDim2.new(0, 5, 0, 46)
+dateLabel.Position = UDim2.new(0, 5, 0, 44)
 dateLabel.BackgroundTransparency = 1
 dateLabel.Text = "05/12/2026"
 dateLabel.TextColor3 = Color3.fromRGB(215, 220, 255)
@@ -189,12 +194,12 @@ Instance.new("UICorner", pingPill).CornerRadius = UDim.new(1, 0)
 
 -- Khu vực phải
 local rightArea = Instance.new("Frame")
-rightArea.Size = UDim2.new(1, -152, 1, -20)
-rightArea.Position = UDim2.new(0, 144, 0, 10)
+rightArea.Size = UDim2.new(1, -150, 1, -20)
+rightArea.Position = UDim2.new(0, 142, 0, 10)
 rightArea.BackgroundTransparency = 1
 rightArea.Parent = mainFrame
 
--- Thanh Tab: Overview | Music
+-- Thanh 3 Tab: Overview | Music | Timer
 local tabBar = Instance.new("Frame")
 tabBar.Size = UDim2.new(1, 0, 0, 30)
 tabBar.Position = UDim2.new(0, 0, 0, 0)
@@ -204,31 +209,27 @@ tabBar.BorderSizePixel = 0
 tabBar.Parent = rightArea
 Instance.new("UICorner", tabBar).CornerRadius = UDim.new(0, 10)
 
-local overviewTab = Instance.new("TextButton")
-overviewTab.Size = UDim2.new(0.5, -4, 1, -6)
-overviewTab.Position = UDim2.new(0, 3, 0, 3)
-overviewTab.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-overviewTab.TextColor3 = Color3.fromRGB(25, 28, 52)
-overviewTab.Text = "Overview"
-overviewTab.Font = Enum.Font.GothamBold
-overviewTab.TextSize = 12
-overviewTab.Parent = tabBar
-Instance.new("UICorner", overviewTab).CornerRadius = UDim.new(0, 8)
+local function makeTabBtn(txt, xScale)
+	local b = Instance.new("TextButton")
+	b.Size = UDim2.new(1/3, -4, 1, -6)
+	b.Position = UDim2.new(xScale, 2, 0, 3)
+	b.BackgroundColor3 = Color3.fromRGB(45, 50, 85)
+	b.BackgroundTransparency = 0.5
+	b.TextColor3 = Color3.fromRGB(220, 225, 255)
+	b.Text = txt
+	b.Font = Enum.Font.GothamBold
+	b.TextSize = 12
+	b.Parent = tabBar
+	Instance.new("UICorner", b).CornerRadius = UDim.new(0, 8)
+	return b
+end
 
-local musicTab = Instance.new("TextButton")
-musicTab.Size = UDim2.new(0.5, -4, 1, -6)
-musicTab.Position = UDim2.new(0.5, 1, 0, 3)
-musicTab.BackgroundColor3 = Color3.fromRGB(45, 50, 85)
-musicTab.BackgroundTransparency = 0.5
-musicTab.TextColor3 = Color3.fromRGB(220, 225, 255)
-musicTab.Text = "Music"
-musicTab.Font = Enum.Font.GothamBold
-musicTab.TextSize = 12
-musicTab.Parent = tabBar
-Instance.new("UICorner", musicTab).CornerRadius = UDim.new(0, 8)
+local overviewTab = makeTabBtn("Overview", 0)
+local musicTab = makeTabBtn("Music", 1/3)
+local timerTab = makeTabBtn("Timer", 2/3)
 
 -- ==========================================
--- 4. TAB OVERVIEW
+-- 5. TAB OVERVIEW
 -- ==========================================
 local overviewPage = Instance.new("Frame")
 overviewPage.Size = UDim2.new(1, 0, 1, -38)
@@ -248,35 +249,35 @@ local function makeCard(pos, size, topStr, botStr)
 	Instance.new("UICorner", f).CornerRadius = UDim.new(0, 12)
 
 	local l1 = Instance.new("TextLabel")
-	l1.Size = UDim2.new(1, -8, 0.5, -2)
+	l1.Size = UDim2.new(1, -8, 0.45, -2)
 	l1.Position = UDim2.new(0, 4, 0, 4)
 	l1.BackgroundTransparency = 1
 	l1.Text = topStr
 	l1.TextColor3 = Color3.fromRGB(25, 28, 52)
 	l1.Font = Enum.Font.GothamBold
-	l1.TextSize = 13
+	l1.TextSize = 12
 	l1.Parent = f
 
 	local l2 = Instance.new("TextLabel")
-	l2.Size = UDim2.new(1, -8, 0.5, -4)
-	l2.Position = UDim2.new(0, 4, 0.5, 0)
+	l2.Size = UDim2.new(1, -8, 0.55, -4)
+	l2.Position = UDim2.new(0, 4, 0.45, 0)
 	l2.BackgroundTransparency = 1
 	l2.Text = botStr
-	l2.TextColor3 = Color3.fromRGB(55, 60, 95)
-	l2.Font = Enum.Font.GothamMedium
-	l2.TextSize = 12
+	l2.TextColor3 = Color3.fromRGB(45, 50, 88)
+	l2.Font = Enum.Font.GothamBold
+	l2.TextSize = 14
 	l2.TextTruncate = Enum.TextTruncate.AtEnd
 	l2.Parent = f
 	return l1, l2
 end
 
-makeCard(UDim2.new(0, 0, 0, 0), UDim2.new(0.48, -4, 0.48, -4), "Playlist", playlistSourceText)
-local _, sessionVal = makeCard(UDim2.new(0.52, 0, 0, 0), UDim2.new(0.48, 0, 0.48, -4), "Session", "00:00")
-local _, audioStateVal = makeCard(UDim2.new(0, 0, 0.52, 0), UDim2.new(0.48, -4, 0.48, 0), "Audio Check", "Idle")
-local _, nowPlayingCardVal = makeCard(UDim2.new(0.52, 0, 0.52, 0), UDim2.new(0.48, 0, 0.48, 0), "Music", "Stopped")
+makeCard(UDim2.new(0, 0, 0, 0), UDim2.new(0.48, -4, 0.48, -4), "Playlist", playlistSource)
+local _, ovTimerVal = makeCard(UDim2.new(0.52, 0, 0, 0), UDim2.new(0.48, 0, 0.48, -4), "Hẹn giờ", "05:00")
+local _, ovStopwatchVal = makeCard(UDim2.new(0, 0, 0.52, 0), UDim2.new(0.48, -4, 0.48, 0), "Bấm giờ", "00:00")
+local _, ovMusicVal = makeCard(UDim2.new(0.52, 0, 0.52, 0), UDim2.new(0.48, 0, 0.48, 0), "Music", "Stopped")
 
 -- ==========================================
--- 5. TAB MUSIC
+-- 6. TAB MUSIC
 -- ==========================================
 local musicPage = Instance.new("Frame")
 musicPage.Size = UDim2.new(1, 0, 1, -38)
@@ -291,7 +292,7 @@ searchBox.Position = UDim2.new(0, 0, 0, 0)
 searchBox.BackgroundColor3 = Color3.fromRGB(22, 25, 48)
 searchBox.BackgroundTransparency = 0.25
 searchBox.TextColor3 = Color3.fromRGB(255, 255, 255)
-searchBox.PlaceholderText = "Tìm tên bài hoặc nghệ sĩ (vd: Bánh Mì Không)..."
+searchBox.PlaceholderText = "Tìm tên bài hoặc nghệ sĩ..."
 searchBox.PlaceholderColor3 = Color3.fromRGB(165, 175, 215)
 searchBox.Text = ""
 searchBox.ClearTextOnFocus = false
@@ -301,7 +302,7 @@ searchBox.Parent = musicPage
 Instance.new("UICorner", searchBox).CornerRadius = UDim.new(0, 8)
 
 local listScroll = Instance.new("ScrollingFrame")
-listScroll.Size = UDim2.new(1, 0, 0, 82)
+listScroll.Size = UDim2.new(1, 0, 0, 84)
 listScroll.Position = UDim2.new(0, 0, 0, 30)
 listScroll.BackgroundColor3 = Color3.fromRGB(22, 25, 48)
 listScroll.BackgroundTransparency = 0.35
@@ -317,11 +318,11 @@ listLayout.Parent = listScroll
 
 local ctrlRow = Instance.new("Frame")
 ctrlRow.Size = UDim2.new(1, 0, 0, 30)
-ctrlRow.Position = UDim2.new(0, 0, 0, 118)
+ctrlRow.Position = UDim2.new(0, 0, 0, 120)
 ctrlRow.BackgroundTransparency = 1
 ctrlRow.Parent = musicPage
 
-local function makeBtn(txt, xS, wS, col)
+local function makeSmallBtn(parent, txt, xS, wS, col)
 	local b = Instance.new("TextButton")
 	b.Size = UDim2.new(wS, -3, 1, 0)
 	b.Position = UDim2.new(xS, 0, 0, 0)
@@ -330,49 +331,150 @@ local function makeBtn(txt, xS, wS, col)
 	b.Text = txt
 	b.Font = Enum.Font.GothamBold
 	b.TextSize = 11
-	b.Parent = ctrlRow
+	b.Parent = parent
 	Instance.new("UICorner", b).CornerRadius = UDim.new(0, 7)
 	return b
 end
 
-local prevBtn = makeBtn("⏮", 0.00, 0.14, Color3.fromRGB(42, 48, 86))
-local playBtn = makeBtn("▶ Phát", 0.14, 0.28, Color3.fromRGB(16, 165, 115))
-local nextBtn = makeBtn("⏭", 0.42, 0.14, Color3.fromRGB(42, 48, 86))
-local loopBtn = makeBtn("🔁 Tắt", 0.56, 0.20, Color3.fromRGB(55, 62, 105))
-local volDownBtn = makeBtn("🔉-", 0.76, 0.12, Color3.fromRGB(42, 48, 86))
-local volUpBtn = makeBtn("🔊+", 0.88, 0.12, Color3.fromRGB(42, 48, 86))
+local prevBtn = makeSmallBtn(ctrlRow, "⏮", 0.00, 0.14, Color3.fromRGB(42, 48, 86))
+local playBtn = makeSmallBtn(ctrlRow, "▶ Phát", 0.14, 0.28, Color3.fromRGB(16, 165, 115))
+local nextBtn = makeSmallBtn(ctrlRow, "⏭", 0.42, 0.14, Color3.fromRGB(42, 48, 86))
+local loopBtn = makeSmallBtn(ctrlRow, "🔁 Tắt", 0.56, 0.20, Color3.fromRGB(55, 62, 105))
+local volDownBtn = makeSmallBtn(ctrlRow, "🔉-", 0.76, 0.12, Color3.fromRGB(42, 48, 86))
+local volUpBtn = makeSmallBtn(ctrlRow, "🔊+", 0.88, 0.12, Color3.fromRGB(42, 48, 86))
 
-local statusLine = Instance.new("TextLabel")
-statusLine.Size = UDim2.new(1, 0, 0, 22)
-statusLine.Position = UDim2.new(0, 0, 1, -22)
-statusLine.BackgroundTransparency = 1
-statusLine.Text = "Vol: 85% | Sẵn sàng phát Bánh Mì Không"
-statusLine.TextColor3 = Color3.fromRGB(255, 255, 255)
-statusLine.TextXAlignment = Enum.TextXAlignment.Left
-statusLine.TextTruncate = Enum.TextTruncate.AtEnd
-statusLine.Font = Enum.Font.GothamMedium
-statusLine.TextSize = 11
-statusLine.Parent = musicPage
+local musicStatus = Instance.new("TextLabel")
+musicStatus.Size = UDim2.new(1, 0, 0, 22)
+musicStatus.Position = UDim2.new(0, 0, 1, -22)
+musicStatus.BackgroundTransparency = 1
+musicStatus.Text = "Vol: 85% | Sẵn sàng phát"
+musicStatus.TextColor3 = Color3.fromRGB(255, 255, 255)
+musicStatus.TextXAlignment = Enum.TextXAlignment.Left
+musicStatus.TextTruncate = Enum.TextTruncate.AtEnd
+musicStatus.Font = Enum.Font.GothamMedium
+musicStatus.TextSize = 11
+musicStatus.Parent = musicPage
 
 -- ==========================================
--- 6. LOGIC PHÁT NHẠC, DEBUG & TÌM KIẾM
+-- 7. TAB TIMER (HẸN GIỜ + BẤM GIỜ ĐẶC BIỆT + ẨN)
+-- ==========================================
+local timerPage = Instance.new("Frame")
+timerPage.Size = UDim2.new(1, 0, 1, -38)
+timerPage.Position = UDim2.new(0, 0, 0, 38)
+timerPage.BackgroundTransparency = 1
+timerPage.Visible = false
+timerPage.Parent = rightArea
+
+-- Khối Hẹn giờ đếm ngược (trên)
+local cdBox = Instance.new("Frame")
+cdBox.Size = UDim2.new(1, 0, 0, 88)
+cdBox.Position = UDim2.new(0, 0, 0, 0)
+cdBox.BackgroundColor3 = Color3.fromRGB(22, 25, 48)
+cdBox.BackgroundTransparency = 0.3
+cdBox.BorderSizePixel = 0
+cdBox.Parent = timerPage
+Instance.new("UICorner", cdBox).CornerRadius = UDim.new(0, 10)
+
+local cdDisplay = Instance.new("TextLabel")
+cdDisplay.Size = UDim2.new(0.45, -6, 0, 34)
+cdDisplay.Position = UDim2.new(0, 8, 0, 6)
+cdDisplay.BackgroundTransparency = 1
+cdDisplay.Text = "⏱ 05:00"
+cdDisplay.TextColor3 = Color3.fromRGB(255, 255, 255)
+cdDisplay.Font = Enum.Font.GothamBold
+cdDisplay.TextSize = 20
+cdDisplay.TextXAlignment = Enum.TextXAlignment.Left
+cdDisplay.Parent = cdBox
+
+local minInput = Instance.new("TextBox")
+minInput.Size = UDim2.new(0.22, -4, 0, 26)
+minInput.Position = UDim2.new(0.46, 0, 0, 10)
+minInput.BackgroundColor3 = Color3.fromRGB(38, 44, 82)
+minInput.TextColor3 = Color3.fromRGB(255, 255, 255)
+minInput.PlaceholderText = "Phút"
+minInput.Text = "5"
+minInput.ClearTextOnFocus = false
+minInput.Font = Enum.Font.GothamBold
+minInput.TextSize = 12
+minInput.Parent = cdBox
+Instance.new("UICorner", minInput).CornerRadius = UDim.new(0, 6)
+
+local setCdBtn = makeSmallBtn(cdBox, "Đặt", 0.69, 0.15, Color3.fromRGB(70, 110, 215))
+setCdBtn.Size = UDim2.new(0.15, -4, 0, 26)
+setCdBtn.Position = UDim2.new(0.69, 0, 0, 10)
+
+local hideTimerBtn = makeSmallBtn(cdBox, "Ẩn", 0.84, 0.16, Color3.fromRGB(95, 75, 210))
+hideTimerBtn.Size = UDim2.new(0.16, -6, 0, 26)
+hideTimerBtn.Position = UDim2.new(0.84, 0, 0, 10)
+
+local cdRow = Instance.new("Frame")
+cdRow.Size = UDim2.new(1, -16, 0, 28)
+cdRow.Position = UDim2.new(0, 8, 0, 48)
+cdRow.BackgroundTransparency = 1
+cdRow.Parent = cdBox
+
+local cdToggleBtn = makeSmallBtn(cdRow, "▶ Bắt đầu", 0.00, 0.34, Color3.fromRGB(16, 165, 115))
+local cdResetBtn = makeSmallBtn(cdRow, "↺ Đặt lại", 0.34, 0.30, Color3.fromRGB(52, 58, 98))
+local alertToggleBtn = makeSmallBtn(cdRow, "🔔 Báo: Bật", 0.64, 0.36, Color3.fromRGB(75, 85, 130))
+
+-- Khối Bấm giờ đặc biệt (dưới - có ghi mốc Lap)
+local swBox = Instance.new("Frame")
+swBox.Size = UDim2.new(1, 0, 0, 88)
+swBox.Position = UDim2.new(0, 0, 0, 94)
+swBox.BackgroundColor3 = Color3.fromRGB(22, 25, 48)
+swBox.BackgroundTransparency = 0.3
+swBox.BorderSizePixel = 0
+swBox.Parent = timerPage
+Instance.new("UICorner", swBox).CornerRadius = UDim.new(0, 10)
+
+local swDisplay = Instance.new("TextLabel")
+swDisplay.Size = UDim2.new(0.55, -8, 0, 34)
+swDisplay.Position = UDim2.new(0, 8, 0, 6)
+swDisplay.BackgroundTransparency = 1
+swDisplay.Text = "⏲ 00:00"
+swDisplay.TextColor3 = Color3.fromRGB(140, 245, 185)
+swDisplay.Font = Enum.Font.GothamBold
+swDisplay.TextSize = 20
+swDisplay.TextXAlignment = Enum.TextXAlignment.Left
+swDisplay.Parent = swBox
+
+local lapLabel = Instance.new("TextLabel")
+lapLabel.Size = UDim2.new(0.45, -8, 0, 34)
+lapLabel.Position = UDim2.new(0.55, 0, 0, 6)
+lapLabel.BackgroundTransparency = 1
+lapLabel.Text = "Mốc: chưa có"
+lapLabel.TextColor3 = Color3.fromRGB(215, 220, 255)
+lapLabel.Font = Enum.Font.GothamMedium
+lapLabel.TextSize = 11
+lapLabel.TextXAlignment = Enum.TextXAlignment.Right
+lapLabel.TextTruncate = Enum.TextTruncate.AtEnd
+lapLabel.Parent = swBox
+
+local swRow = Instance.new("Frame")
+swRow.Size = UDim2.new(1, -16, 0, 28)
+swRow.Position = UDim2.new(0, 8, 0, 48)
+swRow.BackgroundTransparency = 1
+swRow.Parent = swBox
+
+local swToggleBtn = makeSmallBtn(swRow, "▶ Chạy", 0.00, 0.34, Color3.fromRGB(16, 165, 115))
+local swLapBtn = makeSmallBtn(swRow, "🚩 Ghi mốc", 0.34, 0.33, Color3.fromRGB(70, 110, 215))
+local swResetBtn = makeSmallBtn(swRow, "↺ Xóa", 0.67, 0.33, Color3.fromRGB(52, 58, 98))
+
+-- ==========================================
+-- 8. LOGIC NHẠC, TAB, HẸN GIỜ & BẤM GIỜ
 -- ==========================================
 local currentIndex = 1
 local filteredSongs = table.clone(Playlist)
 local isLooping = false
 
-local function refreshStatusText(extraNote)
-	local volPct = math.clamp(math.round(musicSound.Volume * 100), 0, 200)
-	local track = Playlist[currentIndex]
-	local nameStr = track and (track.Title .. " - " .. track.Artist) or "Không có bài"
-	if extraNote and extraNote ~= "" then
-		statusLine.Text = string.format("Vol: %d%% | %s | %s", volPct, nameStr, extraNote)
-	else
-		statusLine.Text = string.format("Vol: %d%% | %s", volPct, nameStr)
-	end
+local function updateMusicStatus(note)
+	local vol = math.clamp(math.round(musicSound.Volume * 100), 0, 200)
+	local song = Playlist[currentIndex]
+	local name = song and (song.Title .. " - " .. song.Artist) or "Trống"
+	musicStatus.Text = note and string.format("Vol: %d%% | %s | %s", vol, name, note) or string.format("Vol: %d%% | %s", vol, name)
 end
 
-local function playTrackAt(idx)
+local function playSong(idx)
 	if #Playlist == 0 then return end
 	currentIndex = ((idx - 1) % #Playlist) + 1
 	local song = Playlist[currentIndex]
@@ -382,80 +484,53 @@ local function playTrackAt(idx)
 	musicSound.TimePosition = 0
 	musicSound:Play()
 
-	setGameAudioDucking(true)
 	playBtn.Text = "⏹ Dừng"
 	playBtn.BackgroundColor3 = Color3.fromRGB(210, 65, 85)
-	nowPlayingCardVal.Text = song.Title
-	audioStateVal.Text = "Checking..."
-	refreshStatusText("Đang tải audio...")
-
-	task.spawn(function()
-		if not musicSound.IsLoaded then
-			pcall(function()
-				musicSound.Loaded:Wait()
-			end)
-		end
-		task.wait(0.25)
-
-		local dur = math.round(musicSound.TimeLength)
-		print("[MusicHub] Bài:", song.Title, "| ID:", song.SoundId, "| Loaded:", musicSound.IsLoaded, "| TimeLength:", dur)
-
-		if not musicSound.IsLoaded or dur <= 0 then
-			audioStateVal.Text = "No Audio / Blocked"
-			refreshStatusText("⚠️ ID chưa tải được hoặc không có tiếng")
-		else
-			audioStateVal.Text = "OK (" .. tostring(dur) .. "s)"
-			refreshStatusText("Đang phát (" .. tostring(dur) .. "s)")
-		end
-	end)
+	ovMusicVal.Text = song.Title
+	updateMusicStatus("Đang phát")
 end
 
-local function stopTrack()
+local function stopSong()
 	musicSound:Stop()
-	setGameAudioDucking(false)
 	playBtn.Text = "▶ Phát"
 	playBtn.BackgroundColor3 = Color3.fromRGB(16, 165, 115)
-	nowPlayingCardVal.Text = "Stopped"
-	audioStateVal.Text = "Idle"
-	refreshStatusText("Đã dừng")
+	ovMusicVal.Text = "Stopped"
+	updateMusicStatus("Đã dừng")
 end
 
-local function rebuildSongList()
-	for _, child in ipairs(listScroll:GetChildren()) do
-		if child:IsA("TextButton") then
-			child:Destroy()
-		end
+local function rebuildList()
+	for _, c in ipairs(listScroll:GetChildren()) do
+		if c:IsA("TextButton") then c:Destroy() end
 	end
 
-	local query = string.lower(searchBox.Text)
+	local q = string.lower(searchBox.Text)
 	filteredSongs = {}
-
-	for _, song in ipairs(Playlist) do
-		local mTitle = string.find(string.lower(song.Title), query, 1, true)
-		local mArtist = string.find(string.lower(song.Artist), query, 1, true)
-		if query == "" or mTitle or mArtist then
-			table.insert(filteredSongs, song)
+	for _, s in ipairs(Playlist) do
+		local hitT = string.find(string.lower(s.Title), q, 1, true)
+		local hitA = string.find(string.lower(s.Artist), q, 1, true)
+		if q == "" or hitT or hitA then
+			table.insert(filteredSongs, s)
 		end
 	end
 
-	for i, song in ipairs(filteredSongs) do
-		local rowBtn = Instance.new("TextButton")
-		rowBtn.Size = UDim2.new(1, -6, 0, 24)
-		rowBtn.BackgroundColor3 = Color3.fromRGB(45, 52, 92)
-		rowBtn.BackgroundTransparency = 0.2
-		rowBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-		rowBtn.Text = string.format("%02d. %s  [%s]", i, song.Title, song.Artist)
-		rowBtn.TextXAlignment = Enum.TextXAlignment.Left
-		rowBtn.TextTruncate = Enum.TextTruncate.AtEnd
-		rowBtn.Font = Enum.Font.Gotham
-		rowBtn.TextSize = 11
-		rowBtn.Parent = listScroll
-		Instance.new("UICorner", rowBtn).CornerRadius = UDim.new(0, 6)
+	for i, s in ipairs(filteredSongs) do
+		local b = Instance.new("TextButton")
+		b.Size = UDim2.new(1, -6, 0, 24)
+		b.BackgroundColor3 = Color3.fromRGB(45, 52, 92)
+		b.BackgroundTransparency = 0.2
+		b.TextColor3 = Color3.fromRGB(255, 255, 255)
+		b.Text = string.format("%02d. %s [%s]", i, s.Title, s.Artist)
+		b.TextXAlignment = Enum.TextXAlignment.Left
+		b.TextTruncate = Enum.TextTruncate.AtEnd
+		b.Font = Enum.Font.Gotham
+		b.TextSize = 11
+		b.Parent = listScroll
+		Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
 
-		rowBtn.MouseButton1Click:Connect(function()
+		b.MouseButton1Click:Connect(function()
 			for origIdx, origSong in ipairs(Playlist) do
-				if origSong == song then
-					playTrackAt(origIdx)
+				if origSong == s then
+					playSong(origIdx)
 					break
 				end
 			end
@@ -465,53 +540,54 @@ local function rebuildSongList()
 	listScroll.CanvasSize = UDim2.new(0, 0, 0, #filteredSongs * 27)
 end
 
-local function selectTab(name)
-	local toMusic = (name == "Music")
-	overviewPage.Visible = not toMusic
-	musicPage.Visible = toMusic
+local function switchTab(target)
+	overviewPage.Visible = (target == "Overview")
+	musicPage.Visible = (target == "Music")
+	timerPage.Visible = (target == "Timer")
 
-	if toMusic then
-		musicTab.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-		musicTab.BackgroundTransparency = 0
-		musicTab.TextColor3 = Color3.fromRGB(25, 28, 52)
-
-		overviewTab.BackgroundColor3 = Color3.fromRGB(45, 50, 85)
-		overviewTab.BackgroundTransparency = 0.5
-		overviewTab.TextColor3 = Color3.fromRGB(220, 225, 255)
-	else
-		overviewTab.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-		overviewTab.BackgroundTransparency = 0
-		overviewTab.TextColor3 = Color3.fromRGB(25, 28, 52)
-
-		musicTab.BackgroundColor3 = Color3.fromRGB(45, 50, 85)
-		musicTab.BackgroundTransparency = 0.5
-		musicTab.TextColor3 = Color3.fromRGB(220, 225, 255)
+	local map = {
+		{ btn = overviewTab, active = (target == "Overview") },
+		{ btn = musicTab, active = (target == "Music") },
+		{ btn = timerTab, active = (target == "Timer") },
+	}
+	for _, item in ipairs(map) do
+		if item.active then
+			item.btn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+			item.btn.BackgroundTransparency = 0
+			item.btn.TextColor3 = Color3.fromRGB(25, 28, 52)
+		else
+			item.btn.BackgroundColor3 = Color3.fromRGB(45, 50, 85)
+			item.btn.BackgroundTransparency = 0.5
+			item.btn.TextColor3 = Color3.fromRGB(220, 225, 255)
+		end
 	end
 end
 
-overviewTab.MouseButton1Click:Connect(function() selectTab("Overview") end)
-musicTab.MouseButton1Click:Connect(function() selectTab("Music") end)
-searchBox:GetPropertyChangedSignal("Text"):Connect(rebuildSongList)
+overviewTab.MouseButton1Click:Connect(function() switchTab("Overview") end)
+musicTab.MouseButton1Click:Connect(function() switchTab("Music") end)
+timerTab.MouseButton1Click:Connect(function() switchTab("Timer") end)
+
+searchBox:GetPropertyChangedSignal("Text"):Connect(rebuildList)
 
 playBtn.MouseButton1Click:Connect(function()
 	if musicSound.IsPlaying then
-		stopTrack()
+		stopSong()
 	else
-		local targetIdx = currentIndex
+		local idx = currentIndex
 		if searchBox.Text ~= "" and #filteredSongs > 0 then
 			for origIdx, origSong in ipairs(Playlist) do
 				if origSong == filteredSongs[1] then
-					targetIdx = origIdx
+					idx = origIdx
 					break
 				end
 			end
 		end
-		playTrackAt(targetIdx)
+		playSong(idx)
 	end
 end)
 
-nextBtn.MouseButton1Click:Connect(function() playTrackAt(currentIndex + 1) end)
-prevBtn.MouseButton1Click:Connect(function() playTrackAt(currentIndex - 1) end)
+nextBtn.MouseButton1Click:Connect(function() playSong(currentIndex + 1) end)
+prevBtn.MouseButton1Click:Connect(function() playSong(currentIndex - 1) end)
 
 loopBtn.MouseButton1Click:Connect(function()
 	isLooping = not isLooping
@@ -522,38 +598,109 @@ end)
 
 volDownBtn.MouseButton1Click:Connect(function()
 	musicSound.Volume = math.clamp(musicSound.Volume - 0.1, 0, 2)
-	refreshStatusText()
+	updateMusicStatus()
 end)
 
 volUpBtn.MouseButton1Click:Connect(function()
 	musicSound.Volume = math.clamp(musicSound.Volume + 0.1, 0, 2)
-	refreshStatusText()
+	updateMusicStatus()
 end)
 
 musicSound.Ended:Connect(function()
-	if not isLooping then
-		playTrackAt(currentIndex + 1)
+	if not isLooping then playSong(currentIndex + 1) end
+end)
+
+-- Nút điều khiển Hẹn giờ & Bấm giờ đặc biệt
+setCdBtn.MouseButton1Click:Connect(function()
+	local mins = tonumber(minInput.Text)
+	if mins and mins > 0 then
+		countdownRunning = false
+		cdToggleBtn.Text = "▶ Bắt đầu"
+		cdToggleBtn.BackgroundColor3 = Color3.fromRGB(16, 165, 115)
+		countdownRemaining = math.clamp(math.floor(mins * 60), 1, 86400)
+		cdDisplay.Text = "⏱ " .. formatMMSS(countdownRemaining)
+		ovTimerVal.Text = formatMMSS(countdownRemaining)
+		floatTimerBtn.Text = "⏱ " .. formatMMSS(countdownRemaining)
 	end
 end)
 
-floatBtn.MouseButton1Click:Connect(function()
+cdToggleBtn.MouseButton1Click:Connect(function()
+	if countdownRemaining <= 0 then
+		local mins = tonumber(minInput.Text) or 5
+		countdownRemaining = math.max(1, math.floor(mins * 60))
+	end
+	countdownRunning = not countdownRunning
+	cdToggleBtn.Text = countdownRunning and "⏸ Tạm dừng" or "▶ Tiếp tục"
+	cdToggleBtn.BackgroundColor3 = countdownRunning and Color3.fromRGB(215, 130, 35) or Color3.fromRGB(16, 165, 115)
+end)
+
+cdResetBtn.MouseButton1Click:Connect(function()
+	countdownRunning = false
+	local mins = tonumber(minInput.Text) or 5
+	countdownRemaining = math.max(1, math.floor(mins * 60))
+	cdToggleBtn.Text = "▶ Bắt đầu"
+	cdToggleBtn.BackgroundColor3 = Color3.fromRGB(16, 165, 115)
+	cdDisplay.Text = "⏱ " .. formatMMSS(countdownRemaining)
+	ovTimerVal.Text = formatMMSS(countdownRemaining)
+	floatTimerBtn.Text = "⏱ " .. formatMMSS(countdownRemaining)
+end)
+
+alertToggleBtn.MouseButton1Click:Connect(function()
+	countdownAlertOnDone = not countdownAlertOnDone
+	alertToggleBtn.Text = countdownAlertOnDone and "🔔 Báo: Bật" or "🔕 Báo: Tắt"
+end)
+
+swToggleBtn.MouseButton1Click:Connect(function()
+	stopwatchRunning = not stopwatchRunning
+	swToggleBtn.Text = stopwatchRunning and "⏸ Dừng" or "▶ Chạy"
+	swToggleBtn.BackgroundColor3 = stopwatchRunning and Color3.fromRGB(210, 65, 85) or Color3.fromRGB(16, 165, 115)
+end)
+
+swLapBtn.MouseButton1Click:Connect(function()
+	table.insert(laps, formatMMSS(stopwatchElapsed))
+	lapLabel.Text = string.format("Mốc #%d: %s", #laps, laps[#laps])
+end)
+
+swResetBtn.MouseButton1Click:Connect(function()
+	stopwatchRunning = false
+	stopwatchElapsed = 0
+	table.clear(laps)
+	swToggleBtn.Text = "▶ Chạy"
+	swToggleBtn.BackgroundColor3 = Color3.fromRGB(16, 165, 115)
+	swDisplay.Text = "⏲ 00:00"
+	ovStopwatchVal.Text = "00:00"
+	lapLabel.Text = "Mốc: chưa có"
+end)
+
+-- Ẩn bảng chính vào nút nổi nhạc; hoặc ẩn riêng giờ thành mini pill nổi
+floatMainBtn.MouseButton1Click:Connect(function()
 	mainFrame.Visible = not mainFrame.Visible
 end)
 
+hideTimerBtn.MouseButton1Click:Connect(function()
+	mainFrame.Visible = false
+	floatTimerBtn.Visible = true
+end)
+
+floatTimerBtn.MouseButton1Click:Connect(function()
+	floatTimerBtn.Visible = false
+	mainFrame.Visible = true
+	switchTab("Timer")
+end)
+
 -- ==========================================
--- 7. ĐỒNG HỒ, FPS, PING & SESSION
+-- 9. VÒNG LẶP CẬP NHẬT THỜI GIAN & HIỆU NĂNG
 -- ==========================================
-local tStart = os.clock()
 local frames = 0
-local accum = 0
+local fpsAccum = 0
 
 RunService.RenderStepped:Connect(function(dt)
 	frames += 1
-	accum += dt
-	if accum >= 0.5 then
-		local fps = math.round(frames / accum)
+	fpsAccum += dt
+	if fpsAccum >= 0.5 then
+		local fps = math.round(frames / fpsAccum)
 		frames = 0
-		accum = 0
+		fpsAccum = 0
 		fpsPill.Text = string.format("● %d FPS", fps)
 	end
 
@@ -561,19 +708,40 @@ RunService.RenderStepped:Connect(function(dt)
 	clockLabel.Text = string.format("%02d:%02d", now.hour, now.min)
 	dateLabel.Text = string.format("%02d/%02d/%04d", now.day, now.month, now.year)
 
-	local sec = math.floor(os.clock() - tStart)
-	sessionVal.Text = string.format("%02d:%02d", math.floor(sec / 60), sec % 60)
-
 	local pingItem = Stats.Network.ServerStatsItem["Data Ping"]
 	if pingItem then
 		pingPill.Text = string.format("● %d ms", math.round(pingItem:GetValue()))
 	end
+
+	if countdownRunning then
+		countdownRemaining = math.max(0, countdownRemaining - dt)
+		local formatted = formatMMSS(countdownRemaining)
+		cdDisplay.Text = "⏱ " .. formatted
+		ovTimerVal.Text = formatted
+		floatTimerBtn.Text = "⏱ " .. formatted
+
+		if countdownRemaining <= 0 then
+			countdownRunning = false
+			cdToggleBtn.Text = "▶ Bắt đầu"
+			cdToggleBtn.BackgroundColor3 = Color3.fromRGB(16, 165, 115)
+			if countdownAlertOnDone then
+				local chime = Instance.new("Sound")
+				chime.SoundId = "rbxassetid://1837849285"
+				chime.Volume = 1
+				chime.Parent = SoundService
+				chime:Play()
+				game:GetService("Debris"):AddItem(chime, 6)
+			end
+		end
+	end
+
+	if stopwatchRunning then
+		stopwatchElapsed += dt
+		local swFormatted = formatMMSS(stopwatchElapsed)
+		swDisplay.Text = "⏲ " .. swFormatted
+		ovStopwatchVal.Text = swFormatted
+	end
 end)
 
-rebuildSongList()
-refreshStatusText()
-
--- Tự động test phát bài đầu tiên ("Bánh Mì Không") khi chạy script
-task.defer(function()
-	playTrackAt(1)
-end)
+rebuildList()
+updateMusicStatus()
